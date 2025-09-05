@@ -14,6 +14,7 @@ use blockchain::Blockchain;
 use crypto::wallet::Wallet;
 use crypto::transaction::Transaction;
 use network::node::Node;
+use config::TOKEN_SYMBOL;
 
 
 #[derive(Parser)]
@@ -56,12 +57,12 @@ fn main() {
             blockchain.mine_pending_transactions("miner_address".to_string());
         }
         Commands::Balance { address } => {
-            println!("Balance of {}: {} RZQ", address, blockchain.ledger.get_balance(&address));
+            println!("Balance of {}: {} {}", address, blockchain.ledger.get_balance(&address), TOKEN_SYMBOL);
         }
         Commands::History { address } => {
             let history = blockchain.ledger.get_history(&address);
             for tx in history {
-                println!("Tx: {} -> {}: {} RZQ", tx.from, tx.to, tx.amount);
+                println!("Tx: {} -> {}: {} {}", tx.from, tx.to, tx.amount, TOKEN_SYMBOL);
             }
         }
         Commands::PrintChain => {

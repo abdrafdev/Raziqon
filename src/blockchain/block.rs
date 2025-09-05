@@ -32,3 +32,5 @@ impl Block {
         hash(&data)
     }
 }
+
+

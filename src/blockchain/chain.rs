@@ -1,7 +1,7 @@
 use crate::blockchain::block::Block;
 use crate::blockchain::ledger::Ledger;
 use crate::consensus::pow::mine_block;
-use crate::config::GENESIS_REWARD;
+use crate::config::{GENESIS_REWARD, GENESIS_COINBASE};
 use crate::crypto::transaction::Transaction;
 
 #[derive(Clone)]
@@ -14,7 +14,8 @@ pub struct Blockchain {
 impl Blockchain {
     pub fn new() -> Self {
         let mut ledger = Ledger::new();
-        let genesis_tx = Transaction::new("genesis".to_string(), "genesis".to_string(), GENESIS_REWARD, None);  // Mint initial supply
+        // Use GENESIS_COINBASE as the genesis transaction data
+        let genesis_tx = Transaction::new("genesis".to_string(), GENESIS_COINBASE.to_string(), GENESIS_REWARD, None);  // Mint initial supply
         let mut genesis_block = Block::new(0, "0".to_string(), vec![genesis_tx.clone()]);
         genesis_block.hash = genesis_block.calculate_hash();
         ledger.update_from_transactions(&[genesis_tx]);
@@ -82,7 +83,7 @@ impl Blockchain {
         for block in &self.blocks {
             println!("Block {}: Hash {}", block.index, block.hash);
             for tx in &block.transactions {
-                println!("  Tx: {} -> {}: {} RZQ", tx.from, tx.to, tx.amount);
+                println!("  Tx: {} -> {}: {} {}", tx.from, tx.to, tx.amount, crate::config::TOKEN_SYMBOL);
             }
         }
     }

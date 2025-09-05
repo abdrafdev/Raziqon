@@ -1,7 +1,10 @@
+
 #[cfg(test)]
 mod tests {
     use raziqon_blockchain::blockchain::Blockchain;
     use raziqon_blockchain::crypto::{Transaction, Wallet};
+    use raziqon_blockchain::crypto::{Transaction, Wallet};
+    use raziqon_blockchain::config::BLOCK_REWARD;
 
     #[test]
     fn test_genesis_block() {

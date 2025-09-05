@@ -2,6 +2,7 @@ use crate::blockchain::ledger::Ledger;
 use rand::Rng;
 
 // Simplified PoS: Select validator based on stake (balance)
+#[allow(dead_code)]
 pub fn select_validator(ledger: &Ledger) -> String {
     let mut rng = rand::thread_rng();
     let total_stake: u64 = ledger.balances.values().sum();

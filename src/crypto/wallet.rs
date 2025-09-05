@@ -33,6 +33,7 @@ impl Wallet {
         hex::encode(signature.to_bytes())
     }
 
+    #[allow(dead_code)]
     pub fn verify(&self, message: &str, signature_hex: &str) -> bool {
         let signature_bytes = hex::decode(signature_hex).unwrap();
         let signature = Signature::from_bytes(&signature_bytes).unwrap();
@@ -40,6 +41,7 @@ impl Wallet {
     }
 
     // Helper method to get public key bytes
+    #[allow(dead_code)]
     pub fn public_key_bytes(&self) -> Vec<u8> {
         self.keypair.public.to_bytes().to_vec()
     }

@@ -23,7 +23,7 @@ impl Transaction {
     pub fn verify(&self) -> bool {
         if let Some(sig) = &self.signature {
             let data = format!("{}{}{}", self.from, self.to, self.amount);
-            // For simplicity, assume public key is derived from address (hex pubkey)
+            
             let pubkey_bytes = hex::decode(&self.from).unwrap();
             let pubkey = PublicKey::from_bytes(&pubkey_bytes).unwrap();
             let sig_bytes = hex::decode(sig).unwrap();
