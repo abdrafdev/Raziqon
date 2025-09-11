@@ -1,1 +1,66 @@
-/target
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.exe
+*.pdb
+
+# Environment files
+.env
+.env.local
+.env.production
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+
+# Node modules (if any JS tooling is added)
+node_modules/
+
+# Python cache (if any Python scripts are added)
+__pycache__/
+*.pyc
+*.pyo
+
+# Docker
+.dockerignore
+
+# Kubernetes secrets
+secrets/
+*.key
+*.pem
+*.crt
+
+# Backup files
+*.bak
+*.backup
+
+# Test artifacts
+coverage/
+test-results/
+
+# Local configuration
+config.local.*
+*.local.toml
+*.local.yaml
+*.local.yml

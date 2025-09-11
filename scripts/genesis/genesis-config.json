@@ -1,0 +1,99 @@
+{
+  "chainId": "raziqon-mainnet-1",
+  "networkId": "1",
+  "blockTime": 12,
+  "epochLength": 30000,
+  "validatorSetSize": 21,
+  "minStakeAmount": "1000000000000000000000",
+  "totalSupply": "1000000000000000000000000000",
+  "difficulty": "0x1000000",
+  "gasLimit": "0x8000000",
+  "consensusEngine": "pos_enhanced",
+  "forkConfig": {
+    "byzantiumBlock": 0,
+    "constantinopleBlock": 0,
+    "petersburgBlock": 0,
+    "istanbulBlock": 0,
+    "berlinBlock": 0,
+    "londonBlock": 0
+  },
+  "slashingConfig": {
+    "downtime": {
+      "threshold": 0.05,
+      "penalty": 0.01,
+      "jailDuration": 86400
+    },
+    "doubleSign": {
+      "penalty": 0.05,
+      "jailDuration": 604800
+    },
+    "invalidProposal": {
+      "penalty": 0.001,
+      "jailDuration": 3600
+    }
+  },
+  "governanceConfig": {
+    "votingPeriod": 604800,
+    "executionDelay": 172800,
+    "proposalThreshold": "100000000000000000000000",
+    "quorumThreshold": 0.4,
+    "passingThreshold": 0.5
+  },
+  "networkParams": {
+    "maxBlockSize": 8388608,
+    "maxTransactionsPerBlock": 10000,
+    "baseFeeMaxChangeDenominator": 8,
+    "elasticityMultiplier": 2,
+    "feeRecipient": "0x0000000000000000000000000000000000000001"
+  },
+  "upgrades": {
+    "london": {
+      "blockNumber": 0,
+      "timestamp": 0,
+      "enabled": true
+    },
+    "berlin": {
+      "blockNumber": 0,
+      "timestamp": 0,
+      "enabled": true
+    }
+  },
+  "precompiles": {
+    "ecrecover": {
+      "address": "0x0000000000000000000000000000000000000001",
+      "enabled": true
+    },
+    "sha256": {
+      "address": "0x0000000000000000000000000000000000000002",
+      "enabled": true
+    },
+    "ripemd160": {
+      "address": "0x0000000000000000000000000000000000000003",
+      "enabled": true
+    },
+    "identity": {
+      "address": "0x0000000000000000000000000000000000000004",
+      "enabled": true
+    },
+    "modexp": {
+      "address": "0x0000000000000000000000000000000000000005",
+      "enabled": true
+    },
+    "ecadd": {
+      "address": "0x0000000000000000000000000000000000000006",
+      "enabled": true
+    },
+    "ecmul": {
+      "address": "0x0000000000000000000000000000000000000007",
+      "enabled": true
+    },
+    "ecpairing": {
+      "address": "0x0000000000000000000000000000000000000008",
+      "enabled": true
+    },
+    "blake2f": {
+      "address": "0x0000000000000000000000000000000000000009",
+      "enabled": true
+    }
+  }
+}

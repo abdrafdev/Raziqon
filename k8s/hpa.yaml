@@ -1,0 +1,287 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: raziqon-explorer-hpa
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-explorer
+    app.kubernetes.io/component: autoscaling
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: raziqon-explorer
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  - type: Pods
+    pods:
+      metric:
+        name: nginx_http_requests_per_second
+      target:
+        type: AverageValue
+        averageValue: "100"
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 60
+      - type: Pods
+        value: 2
+        periodSeconds: 60
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 15
+      - type: Pods
+        value: 4
+        periodSeconds: 15
+      selectPolicy: Max
+
+---
+# Vertical Pod Autoscaler for blockchain nodes
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: raziqon-blockchain-vpa
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: autoscaling
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: raziqon-blockchain
+  updatePolicy:
+    updateMode: "Auto"
+  resourcePolicy:
+    containerPolicies:
+    - containerName: raziqon-blockchain
+      minAllowed:
+        cpu: 1
+        memory: 2Gi
+      maxAllowed:
+        cpu: 8
+        memory: 16Gi
+      controlledResources: ["cpu", "memory"]
+      controlledValues: RequestsAndLimits
+
+---
+# Pod Disruption Budget for blockchain nodes
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: raziqon-blockchain-pdb
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: availability
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: raziqon-blockchain
+      app.kubernetes.io/component: node
+
+---
+# Pod Disruption Budget for explorer
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: raziqon-explorer-pdb
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-explorer
+    app.kubernetes.io/component: availability
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: raziqon-explorer
+      app.kubernetes.io/component: explorer
+
+---
+# Custom Resource Definition for Blockchain Metrics
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: blockchainmetrics.raziqon.io
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: crd
+spec:
+  group: raziqon.io
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              nodeId:
+                type: string
+              metrics:
+                type: object
+                properties:
+                  blockHeight:
+                    type: integer
+                  peerCount:
+                    type: integer
+                  mempoolSize:
+                    type: integer
+                  syncStatus:
+                    type: string
+                    enum: ["syncing", "synced", "error"]
+          status:
+            type: object
+            properties:
+              lastUpdate:
+                type: string
+                format: date-time
+              healthy:
+                type: boolean
+    additionalPrinterColumns:
+    - name: Node ID
+      type: string
+      jsonPath: .spec.nodeId
+    - name: Block Height
+      type: integer
+      jsonPath: .spec.metrics.blockHeight
+    - name: Peers
+      type: integer
+      jsonPath: .spec.metrics.peerCount
+    - name: Sync Status
+      type: string
+      jsonPath: .spec.metrics.syncStatus
+    - name: Healthy
+      type: boolean
+      jsonPath: .status.healthy
+    - name: Last Update
+      type: string
+      jsonPath: .status.lastUpdate
+  scope: Namespaced
+  names:
+    plural: blockchainmetrics
+    singular: blockchainmetric
+    kind: BlockchainMetric
+    shortNames:
+    - bcm
+
+---
+# ServiceMonitor for Prometheus Operator
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: raziqon-blockchain-metrics
+  namespace: raziqon-monitoring
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: raziqon-blockchain
+      app.kubernetes.io/component: service
+  namespaceSelector:
+    matchNames:
+    - raziqon
+  endpoints:
+  - port: metrics
+    interval: 30s
+    path: /metrics
+    relabelings:
+    - sourceLabels: [__meta_kubernetes_pod_name]
+      targetLabel: pod
+    - sourceLabels: [__meta_kubernetes_pod_node_name]
+      targetLabel: node
+    - sourceLabels: [__meta_kubernetes_namespace]
+      targetLabel: namespace
+
+---
+# PrometheusRule for custom alerts
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: raziqon-blockchain-alerts
+  namespace: raziqon-monitoring
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: alerting
+spec:
+  groups:
+  - name: raziqon.blockchain.rules
+    rules:
+    - alert: RaziqonNodeDown
+      expr: up{job="raziqon-blockchain"} == 0
+      for: 2m
+      labels:
+        severity: critical
+        service: raziqon-blockchain
+      annotations:
+        summary: "Raziqon blockchain node is down"
+        description: "Blockchain node {{ $labels.instance }} has been down for more than 2 minutes."
+        runbook_url: "https://docs.raziqon.com/runbooks/node-down"
+
+    - alert: RaziqonSyncLagging
+      expr: raziqon_blockchain_height - raziqon_blockchain_synced_height > 10
+      for: 5m
+      labels:
+        severity: warning
+        service: raziqon-blockchain
+      annotations:
+        summary: "Raziqon node sync lagging"
+        description: "Node {{ $labels.instance }} is {{ $value }} blocks behind."
+        runbook_url: "https://docs.raziqon.com/runbooks/sync-lag"
+
+    - alert: RaziqonHighMemoryUsage
+      expr: (container_memory_usage_bytes{container="raziqon-blockchain"} / container_spec_memory_limit_bytes) > 0.9
+      for: 10m
+      labels:
+        severity: warning
+        service: raziqon-blockchain
+      annotations:
+        summary: "High memory usage on Raziqon node"
+        description: "Node {{ $labels.pod }} is using {{ $value | humanizePercentage }} of available memory."
+
+    - alert: RaziqonLowDiskSpace
+      expr: (1 - (node_filesystem_avail_bytes{mountpoint="/opt/raziqon/data"} / node_filesystem_size_bytes)) > 0.8
+      for: 5m
+      labels:
+        severity: warning
+        service: raziqon-blockchain
+      annotations:
+        summary: "Low disk space on Raziqon node"
+        description: "Node {{ $labels.instance }} has less than 20% disk space remaining."
+
+    - alert: RaziqonValidatorMissedBlocks
+      expr: increase(raziqon_validator_missed_blocks_total[1h]) > 3
+      for: 0m
+      labels:
+        severity: critical
+        service: raziqon-validator
+      annotations:
+        summary: "Validator missing blocks"
+        description: "Validator {{ $labels.validator_address }} missed {{ $value }} blocks in the last hour."
+        runbook_url: "https://docs.raziqon.com/runbooks/validator-issues"

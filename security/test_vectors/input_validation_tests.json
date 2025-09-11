@@ -1,0 +1,316 @@
+{
+  "validation_tests": {
+    "address_validation": [
+      {
+        "name": "Valid address",
+        "input": "a1b2c3d4e5f67890abcdef1234567890abcdef1234567890abcdef1234567890",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Short address",
+        "input": "a1b2c3d4",
+        "expected_result": "invalid",
+        "error": "Address must be 64 characters long"
+      },
+      {
+        "name": "Long address",
+        "input": "a1b2c3d4e5f67890abcdef1234567890abcdef1234567890abcdef1234567890extra",
+        "expected_result": "invalid",
+        "error": "Address must be 64 characters long"
+      },
+      {
+        "name": "Invalid characters",
+        "input": "g1h2i3j4k5l67890abcdef1234567890abcdef1234567890abcdef1234567890",
+        "expected_result": "invalid",
+        "error": "Address must be valid hex string"
+      },
+      {
+        "name": "Empty address",
+        "input": "",
+        "expected_result": "invalid",
+        "error": "Address cannot be empty"
+      },
+      {
+        "name": "Mixed case address",
+        "input": "A1B2C3D4E5F67890ABCDEF1234567890abcdef1234567890abcdef1234567890",
+        "expected_result": "valid"
+      }
+    ],
+    "amount_validation": [
+      {
+        "name": "Valid amount",
+        "input": 1000000,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Zero amount",
+        "input": 0,
+        "expected_result": "invalid",
+        "error": "Amount must be greater than zero"
+      },
+      {
+        "name": "Maximum valid amount",
+        "input": 1000000000000000,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Excessive amount",
+        "input": 1000000000000001,
+        "expected_result": "invalid",
+        "error": "Amount exceeds maximum allowed value"
+      },
+      {
+        "name": "Negative amount (represented as large u64)",
+        "input": 18446744073709551615,
+        "expected_result": "invalid",
+        "error": "Amount exceeds maximum allowed value"
+      }
+    ],
+    "hash_validation": [
+      {
+        "name": "Valid hash",
+        "input": "a8b9c1d2e3f4567890abcdef1234567890abcdef1234567890abcdef12345678",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Short hash",
+        "input": "a8b9c1d2",
+        "expected_result": "invalid",
+        "error": "Hash must be 64 characters long"
+      },
+      {
+        "name": "Long hash",
+        "input": "a8b9c1d2e3f4567890abcdef1234567890abcdef1234567890abcdef12345678extra",
+        "expected_result": "invalid",
+        "error": "Hash must be 64 characters long"
+      },
+      {
+        "name": "Invalid hash characters",
+        "input": "g8h9i1j2k3l4567890abcdef1234567890abcdef1234567890abcdef12345678",
+        "expected_result": "invalid",
+        "error": "Hash must be valid hex string"
+      },
+      {
+        "name": "Empty hash",
+        "input": "",
+        "expected_result": "invalid",
+        "error": "Hash cannot be empty"
+      }
+    ],
+    "node_id_validation": [
+      {
+        "name": "Valid node ID",
+        "input": "node-12345",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Short node ID",
+        "input": "node",
+        "expected_result": "invalid",
+        "error": "Node ID must be between 8 and 128 characters"
+      },
+      {
+        "name": "Long node ID",
+        "input": "a".repeat(129),
+        "expected_result": "invalid",
+        "error": "Node ID must be between 8 and 128 characters"
+      },
+      {
+        "name": "Invalid characters in node ID",
+        "input": "node@12345",
+        "expected_result": "invalid",
+        "error": "Node ID contains invalid characters"
+      },
+      {
+        "name": "Empty node ID",
+        "input": "",
+        "expected_result": "invalid",
+        "error": "Node ID cannot be empty"
+      }
+    ],
+    "gas_limit_validation": [
+      {
+        "name": "Valid gas limit",
+        "input": 100000,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Zero gas limit",
+        "input": 0,
+        "expected_result": "invalid",
+        "error": "Gas limit must be greater than zero"
+      },
+      {
+        "name": "Maximum gas limit",
+        "input": 10000000,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Excessive gas limit",
+        "input": 10000001,
+        "expected_result": "invalid",
+        "error": "Gas limit exceeds maximum allowed value"
+      }
+    ]
+  },
+  "sanitization_tests": {
+    "string_sanitization": [
+      {
+        "name": "Clean string",
+        "input": "hello world",
+        "max_length": 20,
+        "expected_output": "hello world",
+        "expected_result": "valid"
+      },
+      {
+        "name": "String with null bytes",
+        "input": "hello\x00world",
+        "max_length": 20,
+        "expected_output": "helloworld",
+        "expected_result": "valid"
+      },
+      {
+        "name": "String with control characters",
+        "input": "hello\x01\x02world",
+        "max_length": 20,
+        "expected_output": "helloworld",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Too long string",
+        "input": "a".repeat(100),
+        "max_length": 50,
+        "expected_result": "invalid",
+        "error": "Input length 100 exceeds maximum 50"
+      },
+      {
+        "name": "Empty string",
+        "input": "",
+        "max_length": 20,
+        "expected_result": "invalid",
+        "error": "Input cannot be empty"
+      },
+      {
+        "name": "Only control characters",
+        "input": "\x00\x01\x02",
+        "max_length": 20,
+        "expected_result": "invalid",
+        "error": "Input contains only invalid characters"
+      }
+    ]
+  },
+  "network_message_tests": {
+    "message_size_validation": [
+      {
+        "name": "Normal message",
+        "size": 1024,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Maximum message size",
+        "size": 1048576,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Oversized message",
+        "size": 1048577,
+        "expected_result": "invalid",
+        "error": "Message size 1048577 exceeds maximum 1048576"
+      },
+      {
+        "name": "Empty message",
+        "size": 0,
+        "expected_result": "invalid",
+        "error": "Message cannot be empty"
+      }
+    ],
+    "message_content_validation": [
+      {
+        "name": "Clean message",
+        "content": "valid message content",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Message with null bytes",
+        "content": "valid\x00message",
+        "expected_result": "invalid",
+        "error": "Message contains null bytes"
+      }
+    ]
+  },
+  "json_validation_tests": {
+    "size_limits": [
+      {
+        "name": "Normal JSON",
+        "json": "{\"key\": \"value\"}",
+        "max_size": 1000,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Large JSON",
+        "json": "{\"key\": \"" + "a".repeat(10000) + "\"}",
+        "max_size": 1000,
+        "expected_result": "invalid",
+        "error": "JSON size exceeds maximum"
+      }
+    ],
+    "nesting_depth": [
+      {
+        "name": "Normal nesting",
+        "json": "{\"level1\": {\"level2\": {\"level3\": \"value\"}}}",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Deep nesting",
+        "json": "{".repeat(20) + "\"key\": \"value\"" + "}".repeat(20),
+        "expected_result": "invalid",
+        "error": "JSON nesting depth exceeds maximum allowed"
+      }
+    ]
+  },
+  "contract_bytecode_tests": {
+    "size_validation": [
+      {
+        "name": "Normal contract",
+        "size": 10000,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Maximum contract size",
+        "size": 10485760,
+        "expected_result": "valid"
+      },
+      {
+        "name": "Oversized contract",
+        "size": 10485761,
+        "expected_result": "invalid",
+        "error": "Contract size exceeds maximum"
+      },
+      {
+        "name": "Empty contract",
+        "size": 0,
+        "expected_result": "invalid",
+        "error": "Contract bytecode cannot be empty"
+      }
+    ],
+    "structure_validation": [
+      {
+        "name": "Valid bytecode structure",
+        "bytecode": "0x608060405234801561001057600080fd5b50",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Excessive jump instructions",
+        "bytecode": "0x" + "56".repeat(1000),
+        "expected_result": "invalid",
+        "error": "Excessive jump instructions detected"
+      },
+      {
+        "name": "Invalid header",
+        "bytecode": "0xFFFFFFFF" + "00".repeat(100),
+        "expected_result": "invalid",
+        "error": "Invalid contract header detected"
+      }
+    ]
+  }
+}

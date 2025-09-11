@@ -1,0 +1,37 @@
+[package]
+name = "raziqon-blockchain-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+raziqon-blockchain = { path = ".." }
+arbitrary = { version = "1", features = ["derive"] }
+
+[[bin]]
+name = "transaction_parsing"
+path = "fuzz_targets/transaction_parsing.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "network_message"
+path = "fuzz_targets/network_message.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "contract_bytecode"
+path = "fuzz_targets/contract_bytecode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "block_validation"
+path = "fuzz_targets/block_validation.rs"
+test = false
+doc = false

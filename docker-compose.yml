@@ -1,0 +1,237 @@
+# Docker Compose for Raziqon Blockchain Development
+version: '3.8'
+
+services:
+  # Blockchain node
+  blockchain-node:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    container_name: raziqon-node
+    ports:
+      - "8080:8080"   # API port
+      - "30303:30303" # P2P port
+    volumes:
+      - blockchain_data:/opt/raziqon/data
+      - ./env.example:/opt/raziqon/config/.env:ro
+    environment:
+      - RUST_LOG=info
+      - BLOCKCHAIN_NETWORK=development
+      - BLOCKCHAIN_PORT=8080
+      - P2P_PORT=30303
+    command: ["raziqon", "start-network", "0.0.0.0:8080"]
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "raziqon", "--help"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Block explorer
+  blockchain-explorer:
+    build:
+      context: .
+      dockerfile: Dockerfile.explorer
+    container_name: raziqon-explorer
+    ports:
+      - "8081:80"     # Web interface
+    environment:
+      - BIND_ADDR=blockchain-node:8080
+    depends_on:
+      - blockchain-node
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # PostgreSQL database (for production-like testing)
+  postgres:
+    image: postgres:15-alpine
+    container_name: raziqon-postgres
+    environment:
+      POSTGRES_DB: raziqon_dev
+      POSTGRES_USER: raziqon
+      POSTGRES_PASSWORD: raziqon_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U raziqon -d raziqon_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for caching
+  redis:
+    image: redis:7-alpine
+    container_name: raziqon-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Monitoring stack
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: raziqon-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: raziqon-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=raziqon_admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+  # Development tools
+  adminer:
+    image: adminer:latest
+    container_name: raziqon-adminer
+    ports:
+      - "8082:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    depends_on:
+      - postgres
+
+  # Load testing tool
+  k6:
+    image: grafana/k6:latest
+    container_name: raziqon-k6
+    volumes:
+      - ./scripts/load-test.js:/scripts/load-test.js:ro
+    environment:
+      - TARGET_URL=http://blockchain-node:8080
+    networks:
+      - raziqon-network
+    profiles:
+      - testing
+    command: ["run", "/scripts/load-test.js"]
+
+  # Multi-node setup for testing
+  blockchain-node-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    container_name: raziqon-node-2
+    ports:
+      - "8083:8080"
+      - "30304:30303"
+    volumes:
+      - blockchain_data_2:/opt/raziqon/data
+    environment:
+      - RUST_LOG=info
+      - BLOCKCHAIN_NETWORK=development
+      - BLOCKCHAIN_PORT=8080
+      - P2P_PORT=30303
+      - BOOTSTRAP_NODES=blockchain-node:30303
+    command: ["raziqon", "start-network", "0.0.0.0:8080"]
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    profiles:
+      - multi-node
+    depends_on:
+      - blockchain-node
+
+  blockchain-node-3:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    container_name: raziqon-node-3
+    ports:
+      - "8084:8080"
+      - "30305:30303"
+    volumes:
+      - blockchain_data_3:/opt/raziqon/data
+    environment:
+      - RUST_LOG=info
+      - BLOCKCHAIN_NETWORK=development
+      - BLOCKCHAIN_PORT=8080
+      - P2P_PORT=30303
+      - BOOTSTRAP_NODES=blockchain-node:30303,blockchain-node-2:30303
+    command: ["raziqon", "start-network", "0.0.0.0:8080"]
+    networks:
+      - raziqon-network
+    restart: unless-stopped
+    profiles:
+      - multi-node
+    depends_on:
+      - blockchain-node
+      - blockchain-node-2
+
+volumes:
+  blockchain_data:
+    driver: local
+  blockchain_data_2:
+    driver: local
+  blockchain_data_3:
+    driver: local
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+
+networks:
+  raziqon-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

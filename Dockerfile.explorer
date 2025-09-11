@@ -1,0 +1,367 @@
+# Multi-stage build for Raziqon Block Explorer
+# Stage 1: Build environment
+FROM rust:1.75-slim-bullseye as rust-builder
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    pkg-config \
+    libssl-dev \
+    libsqlite3-dev \
+    build-essential \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set working directory
+WORKDIR /usr/src/raziqon
+
+# Copy dependency manifests
+COPY Cargo.toml Cargo.lock ./
+
+# Create dummy source files to cache dependencies
+RUN mkdir src && \
+    echo "fn main() {}" > src/main.rs && \
+    echo "// dummy lib" > src/lib.rs
+
+# Build dependencies (this layer will be cached)
+RUN cargo build --release && \
+    rm -rf src
+
+# Copy actual source code
+COPY src ./src
+COPY tests ./tests
+COPY security ./security
+
+# Build the explorer binary
+RUN cargo build --release --bin raziqon-blockchain
+
+# Stage 2: Node.js for frontend build
+FROM node:18-bullseye-slim as frontend-builder
+
+WORKDIR /usr/src/explorer-frontend
+
+# Copy package files (will be created)
+# COPY frontend/package*.json ./
+
+# For now, create a simple static frontend
+RUN mkdir -p public && \
+    cat > public/index.html << 'EOF'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Raziqon Blockchain Explorer</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: white;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 40px;
+            backdrop-filter: blur(10px);
+        }
+        h1 {
+            text-align: center;
+            font-size: 3em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        .subtitle {
+            text-align: center;
+            font-size: 1.2em;
+            opacity: 0.9;
+            margin-bottom: 40px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 40px;
+        }
+        .stat-card {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 15px;
+            padding: 30px;
+            text-align: center;
+            transition: transform 0.3s ease;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+        }
+        .stat-number {
+            font-size: 2.5em;
+            font-weight: bold;
+            display: block;
+        }
+        .stat-label {
+            font-size: 1.1em;
+            opacity: 0.8;
+            margin-top: 10px;
+        }
+        .search-box {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 15px;
+            padding: 30px;
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        input {
+            width: 100%;
+            max-width: 600px;
+            padding: 15px 20px;
+            border: none;
+            border-radius: 25px;
+            font-size: 1.1em;
+            background: rgba(255, 255, 255, 0.9);
+            color: #333;
+        }
+        input::placeholder {
+            color: #666;
+        }
+        .api-info {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+        .api-endpoint {
+            background: rgba(0, 0, 0, 0.2);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            margin: 5px 0;
+        }
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            background: #4CAF50;
+            border-radius: 50%;
+            margin-right: 10px;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        .footer {
+            text-align: center;
+            margin-top: 40px;
+            opacity: 0.7;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 Raziqon Explorer</h1>
+        <p class="subtitle">
+            <span class="status-indicator"></span>
+            Blockchain Explorer & Network Statistics
+        </p>
+        
+        <div class="stats-grid">
+            <div class="stat-card">
+                <span class="stat-number" id="block-height">-</span>
+                <div class="stat-label">Block Height</div>
+            </div>
+            <div class="stat-card">
+                <span class="stat-number" id="total-txs">-</span>
+                <div class="stat-label">Total Transactions</div>
+            </div>
+            <div class="stat-card">
+                <span class="stat-number" id="peer-count">-</span>
+                <div class="stat-label">Connected Peers</div>
+            </div>
+            <div class="stat-card">
+                <span class="stat-number" id="network-status">Online</span>
+                <div class="stat-label">Network Status</div>
+            </div>
+        </div>
+        
+        <div class="search-box">
+            <input type="text" placeholder="Search by block hash, transaction hash, or address..." id="search-input">
+        </div>
+        
+        <div class="api-info">
+            <h3>🔗 API Endpoints</h3>
+            <div class="api-endpoint">GET /api/v1/blocks - List all blocks</div>
+            <div class="api-endpoint">GET /api/v1/blocks/{id} - Get specific block</div>
+            <div class="api-endpoint">GET /api/v1/transactions/{hash} - Get transaction</div>
+            <div class="api-endpoint">GET /api/v1/balance/{address} - Get wallet balance</div>
+            <div class="api-endpoint">GET /api/v1/stats - Blockchain statistics</div>
+        </div>
+        
+        <div class="footer">
+            <p>Raziqon Blockchain Explorer v1.0.0</p>
+            <p>Built with Rust 🦀 | Powered by Raziqon</p>
+        </div>
+    </div>
+
+    <script>
+        // Simple stats fetching (will connect to actual API)
+        async function updateStats() {
+            try {
+                // In production, these would be real API calls
+                document.getElementById('block-height').textContent = '1,234';
+                document.getElementById('total-txs').textContent = '5,678';
+                document.getElementById('peer-count').textContent = '42';
+                document.getElementById('network-status').textContent = 'Online';
+            } catch (error) {
+                console.log('API not available in demo mode');
+            }
+        }
+        
+        // Search functionality
+        document.getElementById('search-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                const query = e.target.value;
+                alert(`Searching for: ${query}\n(Search functionality will be implemented in production)`);
+            }
+        });
+        
+        // Update stats on load
+        updateStats();
+        
+        // Update stats every 30 seconds
+        setInterval(updateStats, 30000);
+    </script>
+</body>
+</html>
+EOF
+
+# Stage 3: Runtime environment
+FROM debian:bullseye-slim
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y \
+    ca-certificates \
+    libssl1.1 \
+    libsqlite3-0 \
+    curl \
+    nginx \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create raziqon user for security
+RUN groupadd -r raziqon && \
+    useradd -r -g raziqon -d /opt/raziqon -s /sbin/nologin raziqon
+
+# Create directories
+RUN mkdir -p /opt/raziqon/{bin,data,config,logs,www} && \
+    chown -R raziqon:raziqon /opt/raziqon
+
+# Copy binary from rust builder
+COPY --from=rust-builder /usr/src/raziqon/target/release/raziqon-blockchain /opt/raziqon/bin/
+
+# Copy frontend from frontend builder
+COPY --from=frontend-builder /usr/src/explorer-frontend/public /opt/raziqon/www/
+
+# Copy nginx configuration
+RUN cat > /etc/nginx/sites-available/raziqon-explorer << 'EOF'
+server {
+    listen 80;
+    server_name _;
+    root /opt/raziqon/www;
+    index index.html;
+    
+    # Security headers
+    add_header X-Frame-Options DENY;
+    add_header X-Content-Type-Options nosniff;
+    add_header X-XSS-Protection "1; mode=block";
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains";
+    
+    # API proxy to blockchain node
+    location /api/ {
+        proxy_pass http://localhost:8080/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 30s;
+        proxy_send_timeout 30s;
+        proxy_read_timeout 30s;
+    }
+    
+    # Static files
+    location / {
+        try_files $uri $uri/ /index.html;
+        expires 1h;
+        add_header Cache-Control "public, immutable";
+    }
+    
+    # Health check endpoint
+    location /health {
+        access_log off;
+        return 200 "healthy\n";
+        add_header Content-Type text/plain;
+    }
+}
+EOF
+
+# Enable the site
+RUN ln -s /etc/nginx/sites-available/raziqon-explorer /etc/nginx/sites-enabled/ && \
+    rm /etc/nginx/sites-enabled/default
+
+# Set binary permissions
+RUN chmod +x /opt/raziqon/bin/raziqon-blockchain
+
+# Create startup script
+RUN cat > /opt/raziqon/start-explorer.sh << 'EOF'
+#!/bin/bash
+set -e
+
+echo "🚀 Starting Raziqon Block Explorer..."
+
+# Start nginx in background
+nginx -g "daemon off;" &
+NGINX_PID=$!
+
+# Start blockchain node in API mode
+cd /opt/raziqon
+./bin/raziqon-blockchain start-network ${BIND_ADDR:-0.0.0.0:8080} &
+NODE_PID=$!
+
+# Wait for either process to exit
+wait -n $NGINX_PID $NODE_PID
+
+# Kill remaining processes
+kill $NGINX_PID $NODE_PID 2>/dev/null || true
+EOF
+
+RUN chmod +x /opt/raziqon/start-explorer.sh && \
+    chown raziqon:raziqon /opt/raziqon/start-explorer.sh
+
+# Switch to non-root user for application
+# Note: nginx needs to start as root, so we'll handle user switching in the script
+WORKDIR /opt/raziqon
+
+# Create data volume
+VOLUME ["/opt/raziqon/data"]
+
+# Expose ports
+EXPOSE 80 8080
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
+    CMD curl -f http://localhost/health || exit 1
+
+# Default command
+CMD ["/opt/raziqon/start-explorer.sh"]
+
+# Metadata
+LABEL maintainer="Raziqon Team <team@raziqon.com>" \
+      version="1.0.0" \
+      description="Raziqon Blockchain Explorer" \
+      org.opencontainers.image.title="Raziqon Block Explorer" \
+      org.opencontainers.image.description="Web-based blockchain explorer for Raziqon" \
+      org.opencontainers.image.version="1.0.0" \
+      org.opencontainers.image.vendor="Raziqon" \
+      org.opencontainers.image.licenses="MIT"

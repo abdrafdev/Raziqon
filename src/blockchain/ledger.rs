@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use crate::crypto::transaction::Transaction;
 
 #[derive(Clone)]
+#[derive(Debug)]
 pub struct Ledger {
     pub balances: HashMap<String, u64>,  // Address -> RZQ balance
     pub transaction_history: HashMap<String, Vec<Transaction>>,  // Address -> Tx history
@@ -18,7 +19,7 @@ impl Ledger {
     pub fn update_from_transactions(&mut self, txs: &[Transaction]) {
         for tx in txs {
             // Handle balance updates
-            if tx.from != "system" && tx.from != "genesis" {
+            if tx.from != "system" && tx.from != "genesis" && !tx.from.starts_with("Genesis Block") {
                 let from_balance = self.balances.entry(tx.from.clone()).or_insert(0);
                 if *from_balance >= tx.amount {
                     *from_balance -= tx.amount;

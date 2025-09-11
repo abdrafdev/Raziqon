@@ -1,0 +1,135 @@
+{
+  "test_vectors": {
+    "ed25519_signatures": [
+      {
+        "name": "Valid signature test",
+        "private_key": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        "public_key": "a8b9c1d2e3f4567890abcdef1234567890abcdef1234567890abcdef12345678",
+        "message": "test message for raziqon blockchain",
+        "signature": "expected_signature_here_64_bytes_hex",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Invalid signature test",
+        "private_key": "differentkeydeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        "public_key": "a8b9c1d2e3f4567890abcdef1234567890abcdef1234567890abcdef12345678",
+        "message": "test message for raziqon blockchain", 
+        "signature": "expected_signature_here_64_bytes_hex",
+        "expected_result": "invalid"
+      },
+      {
+        "name": "Empty message test",
+        "private_key": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        "public_key": "a8b9c1d2e3f4567890abcdef1234567890abcdef1234567890abcdef12345678",
+        "message": "",
+        "signature": "empty_message_signature_64_bytes_hex",
+        "expected_result": "valid"
+      },
+      {
+        "name": "Long message test",
+        "private_key": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        "public_key": "a8b9c1d2e3f4567890abcdef1234567890abcdef1234567890abcdef12345678",
+        "message": "very long message that tests the signature algorithm with extended content to ensure it handles large inputs correctly and maintains security properties across variable length inputs for the raziqon blockchain system",
+        "signature": "long_message_signature_64_bytes_hex",
+        "expected_result": "valid"
+      }
+    ],
+    "sha256_hashes": [
+      {
+        "name": "Standard hash test",
+        "input": "Raziqon Blockchain",
+        "expected_output": "a8b9c1d2e3f4567890abcdef1234567890abcdef1234567890abcdef12345678"
+      },
+      {
+        "name": "Empty input test",
+        "input": "",
+        "expected_output": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "Single character test",
+        "input": "a",
+        "expected_output": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+      },
+      {
+        "name": "Genesis block test",
+        "input": "Genesis Block: Raziqon Blockchain Starts Here",
+        "expected_output": "genesis_block_hash_64_bytes_hex"
+      },
+      {
+        "name": "Large input test",
+        "input": "a".repeat(1000000),
+        "expected_output": "large_input_hash_64_bytes_hex"
+      }
+    ],
+    "merkle_tree": [
+      {
+        "name": "Single transaction merkle root",
+        "transactions": ["tx1_hash"],
+        "expected_root": "tx1_hash"
+      },
+      {
+        "name": "Two transaction merkle root",
+        "transactions": ["tx1_hash", "tx2_hash"],
+        "expected_root": "hash(tx1_hash + tx2_hash)"
+      },
+      {
+        "name": "Four transaction merkle root",
+        "transactions": ["tx1_hash", "tx2_hash", "tx3_hash", "tx4_hash"],
+        "expected_root": "merkle_root_4_transactions"
+      },
+      {
+        "name": "Odd number transaction merkle root",
+        "transactions": ["tx1_hash", "tx2_hash", "tx3_hash"],
+        "expected_root": "merkle_root_3_transactions_with_duplication"
+      }
+    ]
+  },
+  "attack_vectors": {
+    "signature_malleability": [
+      {
+        "name": "High S value signature",
+        "signature": "malformed_signature_with_high_s_value",
+        "expected_result": "rejected"
+      },
+      {
+        "name": "Zero signature",
+        "signature": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expected_result": "rejected"
+      }
+    ],
+    "hash_collisions": [
+      {
+        "name": "Collision attempt 1",
+        "input1": "collision_input_1",
+        "input2": "collision_input_2",
+        "expected_result": "different_hashes"
+      }
+    ]
+  },
+  "edge_cases": {
+    "key_generation": [
+      {
+        "name": "All zero private key",
+        "private_key": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expected_result": "rejected"
+      },
+      {
+        "name": "All ones private key",
+        "private_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "expected_result": "rejected"
+      }
+    ],
+    "message_boundaries": [
+      {
+        "name": "Maximum message size",
+        "message_size": 1048576,
+        "expected_result": "accepted"
+      },
+      {
+        "name": "Oversized message",
+        "message_size": 1048577,
+        "expected_result": "rejected"
+      }
+    ]
+  }
+}

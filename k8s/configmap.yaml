@@ -1,0 +1,270 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: raziqon-config
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: config
+data:
+  # Blockchain Configuration
+  RUST_LOG: "info"
+  BLOCKCHAIN_NETWORK: "mainnet"
+  BLOCKCHAIN_PORT: "8080"
+  P2P_PORT: "30303"
+  RPC_PORT: "8545"
+  WS_PORT: "8546"
+  
+  # Network Configuration
+  MAX_PEERS: "50"
+  BOOTSTRAP_TIMEOUT: "30"
+  SYNC_TIMEOUT: "300"
+  
+  # Consensus Configuration
+  BLOCK_TIME: "12"
+  DIFFICULTY_ADJUSTMENT_INTERVAL: "2016"
+  MAX_BLOCK_SIZE: "8388608"
+  
+  # Database Configuration
+  DATABASE_MAX_CONNECTIONS: "20"
+  DATABASE_TIMEOUT: "30"
+  
+  # API Configuration
+  API_RATE_LIMIT: "1000"
+  API_TIMEOUT: "30"
+  CORS_ORIGINS: "*"
+  
+  # Security Configuration
+  ENABLE_METRICS: "true"
+  METRICS_PORT: "9090"
+  HEALTH_CHECK_PORT: "8081"
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: raziqon-genesis
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: genesis
+data:
+  genesis.json: |
+    {
+      "chainId": "raziqon-mainnet-1",
+      "networkId": "1",
+      "timestamp": 1694476800,
+      "difficulty": "0x1000000",
+      "gasLimit": "0x8000000",
+      "alloc": {
+        "0x0000000000000000000000000000000000000001": {
+          "balance": "0x21e19e0c9bab2400000"
+        }
+      },
+      "validators": [],
+      "config": {
+        "blockTime": 12,
+        "epochLength": 30000,
+        "validatorSetSize": 21,
+        "minStakeAmount": "1000000000000000000000",
+        "slashingConfig": {
+          "downtime": {
+            "threshold": 0.05,
+            "penalty": 0.01
+          },
+          "doubleSign": {
+            "penalty": 0.05
+          }
+        }
+      }
+    }
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: raziqon-monitoring
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/component: config
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: 'raziqon-mainnet'
+        environment: 'production'
+
+    rule_files:
+      - "/etc/prometheus/rules/*.yml"
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+              - alertmanager:9093
+
+    scrape_configs:
+      # Raziqon Blockchain Nodes
+      - job_name: 'raziqon-blockchain'
+        static_configs:
+          - targets: ['raziqon-blockchain:9090']
+        scrape_interval: 10s
+        metrics_path: /metrics
+        relabel_configs:
+          - source_labels: [__address__]
+            target_label: instance
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+
+      # Kubernetes API Server
+      - job_name: 'kubernetes-apiservers'
+        kubernetes_sd_configs:
+          - role: endpoints
+            namespaces:
+              names:
+                - default
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: default;kubernetes;https
+
+      # Kubernetes Nodes
+      - job_name: 'kubernetes-nodes'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics
+
+      # Kubernetes Pods
+      - job_name: 'kubernetes-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_pod_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: kubernetes_pod_name
+
+  alert_rules.yml: |
+    groups:
+      - name: raziqon.rules
+        rules:
+          # Blockchain Health Rules
+          - alert: BlockchainNodeDown
+            expr: up{job="raziqon-blockchain"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Raziqon blockchain node is down"
+              description: "Blockchain node {{ $labels.instance }} has been down for more than 1 minute."
+
+          - alert: BlockchainSyncLag
+            expr: raziqon_blockchain_height - raziqon_blockchain_synced_height > 10
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Blockchain sync lagging"
+              description: "Node {{ $labels.instance }} is lagging {{ $value }} blocks behind."
+
+          - alert: HighMemoryUsage
+            expr: (process_resident_memory_bytes / 1024 / 1024 / 1024) > 4
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High memory usage"
+              description: "Node {{ $labels.instance }} is using {{ $value }}GB of memory."
+
+          - alert: LowPeerCount
+            expr: raziqon_p2p_peer_count < 5
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Low peer count"
+              description: "Node {{ $labels.instance }} has only {{ $value }} peers connected."
+
+          - alert: HighTransactionPoolSize
+            expr: raziqon_mempool_size > 10000
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Transaction pool is full"
+              description: "Node {{ $labels.instance }} has {{ $value }} transactions in mempool."
+
+          # Validator Rules
+          - alert: ValidatorMissedBlocks
+            expr: increase(raziqon_validator_missed_blocks[1h]) > 5
+            for: 0m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Validator missing blocks"
+              description: "Validator {{ $labels.validator }} missed {{ $value }} blocks in the last hour."
+
+          - alert: ValidatorSlashed
+            expr: increase(raziqon_validator_slashed_total[5m]) > 0
+            for: 0m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Validator slashed"
+              description: "Validator {{ $labels.validator }} has been slashed."
+
+          # Network Rules
+          - alert: NetworkPartition
+            expr: raziqon_p2p_peer_count < 3
+            for: 15m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Possible network partition"
+              description: "Node {{ $labels.instance }} has very few peers ({{ $value }}), possible network partition."
+
+          - alert: HighBlockTime
+            expr: rate(raziqon_blockchain_height[5m]) * 60 < 4
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Block time is too high"
+              description: "Average block time is {{ $value }} seconds over the last 5 minutes."

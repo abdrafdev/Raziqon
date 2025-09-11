@@ -3,6 +3,7 @@ use rand::rngs::OsRng;
 use hex;
 use std::sync::Arc;
 
+#[derive(Debug)]
 pub struct Wallet {
     pub keypair: Arc<Keypair>,
     pub address: String,  // Hex-encoded public key
@@ -44,5 +45,25 @@ impl Wallet {
     #[allow(dead_code)]
     pub fn public_key_bytes(&self) -> Vec<u8> {
         self.keypair.public.to_bytes().to_vec()
+    }
+
+    // Helper method to get private key as hex
+    pub fn private_key_hex(&self) -> String {
+        hex::encode(self.keypair.secret.to_bytes())
+    }
+
+    // Helper method to get public key as hex
+    pub fn public_key_hex(&self) -> String {
+        hex::encode(self.keypair.public.to_bytes())
+    }
+    
+    /// Get wallet address (same as address field)
+    pub fn get_address(&self) -> String {
+        self.address.clone()
+    }
+    
+    /// Get public key as hex string (same as public_key_hex)
+    pub fn get_public_key(&self) -> String {
+        self.public_key_hex()
     }
 }

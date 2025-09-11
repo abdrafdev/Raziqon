@@ -3,6 +3,7 @@ use std::thread;
 use std::time::Duration;
 
 pub fn mine_block(block: &mut Block, difficulty: usize) {
+    block.difficulty = difficulty as u32; // Set the difficulty in the block
     let target = "0".repeat(difficulty);
     println!("Mining block {}... (difficulty: {})", block.index, difficulty);
 

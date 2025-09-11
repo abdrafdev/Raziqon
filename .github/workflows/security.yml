@@ -1,0 +1,368 @@
+name: Security Audit & Analysis
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  schedule:
+    # Run security audit daily at 2 AM UTC
+    - cron: '0 2 * * *'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Install Rust
+      uses: actions-rs/toolchain@v1
+      with:
+        toolchain: stable
+        override: true
+        components: rustfmt, clippy
+
+    - name: Cache cargo registry
+      uses: actions/cache@v3
+      with:
+        path: ~/.cargo/registry
+        key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+
+    - name: Cache cargo index
+      uses: actions/cache@v3
+      with:
+        path: ~/.cargo/git
+        key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
+
+    - name: Install cargo-audit
+      run: cargo install cargo-audit
+
+    - name: Install cargo-deny
+      run: cargo install cargo-deny
+
+    - name: Run cargo audit
+      run: cargo audit --deny warnings
+
+    - name: Run cargo deny
+      run: cargo deny check
+
+    - name: Check for known security advisories
+      run: cargo audit --json > audit-results.json || true
+
+    - name: Upload audit results
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: security-audit-results
+        path: audit-results.json
+
+  dependency-check:
+    name: Dependency Security Check
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Rust
+      uses: actions-rs/toolchain@v1
+      with:
+        toolchain: stable
+        override: true
+
+    - name: Install cargo-outdated
+      run: cargo install cargo-outdated
+
+    - name: Check for outdated dependencies
+      run: cargo outdated --exit-code 1
+
+    - name: Generate dependency tree
+      run: cargo tree --format "{p} {l}" > dependency-tree.txt
+
+    - name: Upload dependency information
+      uses: actions/upload-artifact@v3
+      with:
+        name: dependency-analysis
+        path: dependency-tree.txt
+
+  static-analysis:
+    name: Static Code Analysis
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Rust
+      uses: actions-rs/toolchain@v1
+      with:
+        toolchain: stable
+        override: true
+        components: clippy
+
+    - name: Run Clippy with security lints
+      run: |
+        cargo clippy --all-targets --all-features -- \
+          -W clippy::all \
+          -W clippy::pedantic \
+          -W clippy::cargo \
+          -W clippy::nursery \
+          -D clippy::security \
+          -D clippy::suspicious \
+          -D clippy::panic \
+          -D clippy::unwrap_used \
+          -D clippy::expect_used
+
+    - name: Check for unsafe code
+      run: |
+        if grep -r "unsafe" src/ --include="*.rs"; then
+          echo "::error::Unsafe code found in source"
+          exit 1
+        fi
+
+    - name: Check for TODO/FIXME security items
+      run: |
+        if grep -r "TODO.*security\|FIXME.*security" src/ --include="*.rs" -i; then
+          echo "::warning::Security-related TODO/FIXME items found"
+        fi
+
+  fuzzing:
+    name: Fuzz Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Rust nightly
+      uses: actions-rs/toolchain@v1
+      with:
+        toolchain: nightly
+        override: true
+
+    - name: Install cargo-fuzz
+      run: cargo install cargo-fuzz
+
+    - name: Create fuzz directory if it doesn't exist
+      run: |
+        if [ ! -d "fuzz" ]; then
+          cargo fuzz init
+        fi
+
+    - name: List fuzz targets
+      run: cargo fuzz list || echo "No fuzz targets found"
+
+    - name: Run fuzz tests (short duration for CI)
+      run: |
+        # Run each fuzz target for 60 seconds
+        for target in $(cargo fuzz list 2>/dev/null || echo ""); do
+          if [ ! -z "$target" ]; then
+            echo "Running fuzz target: $target"
+            timeout 60s cargo fuzz run $target || true
+          fi
+        done
+
+  secrets-scan:
+    name: Secrets Scanning
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Run TruffleHog
+      uses: trufflesecurity/trufflehog@main
+      with:
+        path: ./
+        base: main
+        head: HEAD
+        extra_args: --debug --only-verified
+
+    - name: Check for hardcoded secrets patterns
+      run: |
+        # Check for common secret patterns
+        if grep -r -i "password\s*=\|secret\s*=\|key\s*=" src/ --include="*.rs" --exclude-dir=tests; then
+          echo "::error::Potential hardcoded secrets found"
+          exit 1
+        fi
+        
+        if grep -r "sk_live_\|pk_live_\|rk_live_" . --exclude-dir=.git; then
+          echo "::error::Live API keys found"
+          exit 1
+        fi
+
+  codeql-analysis:
+    name: CodeQL Security Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@v2
+      with:
+        languages: rust
+        queries: security-and-quality
+
+    - name: Build project
+      run: cargo build --release
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@v2
+
+  container-security:
+    name: Container Security Scan
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event_name == 'schedule'
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Build Docker image
+      run: |
+        if [ -f "Dockerfile" ]; then
+          docker build -t raziqon-blockchain:latest .
+        else
+          echo "No Dockerfile found, skipping container scan"
+          exit 0
+        fi
+
+    - name: Run Trivy vulnerability scanner
+      uses: aquasecurity/trivy-action@master
+      if: hashFiles('Dockerfile') != ''
+      with:
+        image-ref: 'raziqon-blockchain:latest'
+        format: 'sarif'
+        output: 'trivy-results.sarif'
+
+    - name: Upload Trivy scan results
+      uses: github/codeql-action/upload-sarif@v2
+      if: hashFiles('Dockerfile') != '' && always()
+      with:
+        sarif_file: 'trivy-results.sarif'
+
+  security-report:
+    name: Generate Security Report
+    runs-on: ubuntu-latest
+    needs: [security-audit, dependency-check, static-analysis, secrets-scan]
+    if: always()
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Download audit results
+      uses: actions/download-artifact@v3
+      continue-on-error: true
+      with:
+        name: security-audit-results
+        path: ./security-results/
+
+    - name: Download dependency analysis
+      uses: actions/download-artifact@v3
+      continue-on-error: true
+      with:
+        name: dependency-analysis
+        path: ./security-results/
+
+    - name: Generate security summary
+      run: |
+        echo "# Security Analysis Summary" > security-summary.md
+        echo "" >> security-summary.md
+        echo "## Audit Status" >> security-summary.md
+        echo "- **Security Audit**: ${{ needs.security-audit.result }}" >> security-summary.md
+        echo "- **Dependency Check**: ${{ needs.dependency-check.result }}" >> security-summary.md
+        echo "- **Static Analysis**: ${{ needs.static-analysis.result }}" >> security-summary.md
+        echo "- **Secrets Scan**: ${{ needs.secrets-scan.result }}" >> security-summary.md
+        echo "" >> security-summary.md
+        echo "## Recommendations" >> security-summary.md
+        echo "- Review any failed checks above" >> security-summary.md
+        echo "- Update dependencies if outdated" >> security-summary.md
+        echo "- Address any security advisories" >> security-summary.md
+        echo "- Follow security checklist in security/SECURITY_CHECKLIST.md" >> security-summary.md
+
+    - name: Upload security summary
+      uses: actions/upload-artifact@v3
+      with:
+        name: security-summary
+        path: security-summary.md
+
+    - name: Comment on PR with security status
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@v6
+      with:
+        script: |
+          const fs = require('fs');
+          const summary = fs.readFileSync('security-summary.md', 'utf8');
+          
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: `## 🔒 Security Analysis Results\n\n${summary}`
+          });
+
+  notify-security-team:
+    name: Notify Security Team
+    runs-on: ubuntu-latest
+    needs: [security-audit, dependency-check, static-analysis, secrets-scan]
+    if: failure() && (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    
+    steps:
+    - name: Notify on Slack
+      if: env.SLACK_WEBHOOK_URL != ''
+      env:
+        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      run: |
+        curl -X POST -H 'Content-type: application/json' \
+        --data '{"text":"🚨 Security check failed in Raziqon blockchain main branch. Please review immediately."}' \
+        $SLACK_WEBHOOK_URL
+
+    - name: Create security incident issue
+      uses: actions/github-script@v6
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        script: |
+          github.rest.issues.create({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            title: '🚨 Security Check Failed',
+            body: `Security analysis failed on main branch.\n\nWorkflow: ${context.workflow}\nRun: ${context.runNumber}\nCommit: ${context.sha}`,
+            labels: ['security', 'critical', 'incident']
+          });
+
+  # Scheduled security tasks
+  security-maintenance:
+    name: Security Maintenance
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Check for security updates
+      run: |
+        echo "Checking for security updates..."
+        # This would typically integrate with security advisory services
+        
+    - name: Update security documentation
+      run: |
+        echo "Last security check: $(date)" >> security/last-check.txt
+
+    - name: Commit security maintenance
+      run: |
+        git config --local user.email "security-bot@raziqon.com"
+        git config --local user.name "Security Bot"
+        git add security/last-check.txt
+        git diff --staged --quiet || git commit -m "Security maintenance: $(date)"
+        git push || echo "No changes to push"

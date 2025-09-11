@@ -1,0 +1,30 @@
+// Simple Token Contract for Raziqon Blockchain
+contract SimpleToken {
+    var total_supply: int = 1000000;
+    var balances: map<string, int> = {};
+    var owner: string = "owner_address";
+    
+    function constructor(initial_supply: int) {
+        total_supply = initial_supply;
+        balances[owner] = initial_supply;
+    }
+    
+    function transfer(to: string, amount: int) -> bool {
+        var sender = get_caller();
+        
+        if (balances[sender] >= amount) {
+            balances[sender] = balances[sender] - amount;
+            balances[to] = balances[to] + amount;
+            return true;
+        }
+        return false;
+    }
+    
+    function balance_of(address: string) -> int {
+        return balances[address];
+    }
+    
+    function get_total_supply() -> int {
+        return total_supply;
+    }
+}

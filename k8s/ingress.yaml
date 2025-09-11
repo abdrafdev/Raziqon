@@ -1,0 +1,312 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: raziqon-explorer-ingress
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-explorer
+    app.kubernetes.io/component: ingress
+  annotations:
+    # AWS ALB Ingress Controller
+    kubernetes.io/ingress.class: "alb"
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:region:account:certificate/cert-id"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    
+    # Security Headers
+    alb.ingress.kubernetes.io/actions.ssl-redirect: |
+      {
+        "Type": "redirect",
+        "RedirectConfig": {
+          "Protocol": "HTTPS",
+          "Port": "443",
+          "StatusCode": "HTTP_301"
+        }
+      }
+    
+    # Rate Limiting
+    alb.ingress.kubernetes.io/wafv2-acl-arn: "arn:aws:wafv2:region:account:regional/webacl/raziqon-waf/id"
+    
+    # Health Check
+    alb.ingress.kubernetes.io/healthcheck-path: "/health"
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "30"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+    
+    # Load Balancer Attributes
+    alb.ingress.kubernetes.io/load-balancer-attributes: |
+      idle_timeout.timeout_seconds=60,
+      routing.http2.enabled=true,
+      access_logs.s3.enabled=true,
+      access_logs.s3.bucket=raziqon-alb-logs,
+      access_logs.s3.prefix=explorer
+spec:
+  rules:
+  - host: explorer.raziqon.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: ssl-redirect
+            port:
+              name: use-annotation
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: raziqon-explorer
+            port:
+              number: 80
+  - host: www.explorer.raziqon.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: ssl-redirect
+            port:
+              name: use-annotation
+  tls:
+  - hosts:
+    - explorer.raziqon.com
+    - www.explorer.raziqon.com
+    secretName: raziqon-explorer-tls
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: raziqon-api-ingress
+  namespace: raziqon
+  labels:
+    app.kubernetes.io/name: raziqon-blockchain
+    app.kubernetes.io/component: api-ingress
+  annotations:
+    kubernetes.io/ingress.class: "alb"
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:region:account:certificate/cert-id"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    
+    # API Rate Limiting
+    alb.ingress.kubernetes.io/wafv2-acl-arn: "arn:aws:wafv2:region:account:regional/webacl/raziqon-api-waf/id"
+    
+    # CORS
+    alb.ingress.kubernetes.io/actions.response-headers: |
+      {
+        "Type": "fixed-response",
+        "FixedResponseConfig": {
+          "ContentType": "application/json",
+          "StatusCode": "200",
+          "MessageBody": "{\"status\":\"ok\"}"
+        },
+        "ResponseHeaders": {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type,Authorization"
+        }
+      }
+    
+    # Health Check for API
+    alb.ingress.kubernetes.io/healthcheck-path: "/health"
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "15"
+    alb.ingress.kubernetes.io/healthcheck-timeout-seconds: "5"
+spec:
+  rules:
+  - host: api.raziqon.com
+    http:
+      paths:
+      - path: /api/v1
+        pathType: Prefix
+        backend:
+          service:
+            name: raziqon-blockchain
+            port:
+              number: 8080
+      - path: /rpc
+        pathType: Prefix
+        backend:
+          service:
+            name: raziqon-blockchain
+            port:
+              number: 8545
+      - path: /ws
+        pathType: Prefix
+        backend:
+          service:
+            name: raziqon-blockchain
+            port:
+              number: 8546
+  tls:
+  - hosts:
+    - api.raziqon.com
+    secretName: raziqon-api-tls
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: raziqon-monitoring-ingress
+  namespace: raziqon-monitoring
+  labels:
+    app.kubernetes.io/name: raziqon-monitoring
+    app.kubernetes.io/component: monitoring-ingress
+  annotations:
+    kubernetes.io/ingress.class: "alb"
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:region:account:certificate/cert-id"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/auth-type: "oidc"
+    alb.ingress.kubernetes.io/auth-idp-oidc: |
+      {
+        "issuer": "https://auth.raziqon.com",
+        "authorizationEndpoint": "https://auth.raziqon.com/oauth2/authorize",
+        "tokenEndpoint": "https://auth.raziqon.com/oauth2/token",
+        "userInfoEndpoint": "https://auth.raziqon.com/oauth2/userinfo",
+        "secretName": "oidc-secret"
+      }
+spec:
+  rules:
+  - host: monitoring.raziqon.com
+    http:
+      paths:
+      - path: /grafana
+        pathType: Prefix
+        backend:
+          service:
+            name: grafana
+            port:
+              number: 80
+      - path: /prometheus
+        pathType: Prefix
+        backend:
+          service:
+            name: prometheus
+            port:
+              number: 9090
+      - path: /alertmanager
+        pathType: Prefix
+        backend:
+          service:
+            name: alertmanager
+            port:
+              number: 9093
+  tls:
+  - hosts:
+    - monitoring.raziqon.com
+    secretName: raziqon-monitoring-tls
+
+---
+# Network Policies for Security
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: raziqon-blockchain-netpol
+  namespace: raziqon
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: raziqon-blockchain
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Allow API traffic
+  - from:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: raziqon-explorer
+    - namespaceSelector:
+        matchLabels:
+          name: raziqon-monitoring
+    ports:
+    - protocol: TCP
+      port: 8080
+    - protocol: TCP
+      port: 8545
+    - protocol: TCP
+      port: 8546
+    - protocol: TCP
+      port: 9090
+  # Allow P2P traffic
+  - from: []
+    ports:
+    - protocol: TCP
+      port: 30303
+  # Allow internal cluster communication
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+  egress:
+  # Allow DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+  # Allow database access
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: postgresql
+    ports:
+    - protocol: TCP
+      port: 5432
+  # Allow external P2P
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 30303
+  # Allow HTTPS for external services
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 443
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: raziqon-explorer-netpol
+  namespace: raziqon
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: raziqon-explorer
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Allow HTTP traffic from ALB
+  - from: []
+    ports:
+    - protocol: TCP
+      port: 80
+  egress:
+  # Allow DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+  # Allow API calls to blockchain
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: raziqon-blockchain
+    ports:
+    - protocol: TCP
+      port: 8080

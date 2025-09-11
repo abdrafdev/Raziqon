@@ -1,8 +1,7 @@
-
 #[cfg(test)]
 mod tests {
-    use crate::crypto::wallet::Wallet;
-    use crate::crypto::transaction::Transaction;
+    use raziqon_blockchain::crypto::wallet::Wallet;
+    use raziqon_blockchain::crypto::transaction::Transaction;
 
     #[test]
     fn test_sign_verify() {
